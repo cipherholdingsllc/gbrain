@@ -719,32 +719,11 @@ export async function importFromContent(
     const wrappedTexts = prefix
       ? chunks.map((c) => wrapChunkForEmbedding(c.chunk_text, prefix, c.chunk_source))
       : chunks.map((c) => c.chunk_text);
-    // [cipheros] PHI no-egress enforcement (DEFAULT-DENY) — F2 pre-req; see FORK_PATCHES.md Patch 2.
-    // The embed gateway is text-only (sees no metadata), so the boundary MUST be enforced
-    // here, where parsed.frontmatter is in scope. A page may be CLOUD-embedded ONLY if it
-    // explicitly clears every gate; missing/unknown sensitivity ⇒ treated as PHI-class ⇒ DENY.
-    {
-      const __fm = parsed.frontmatter ?? null;
-      const __s = __fm ? __fm['sensitivity'] : undefined;
-      const __cleared = (__s === 'public' || __s === 'internal')
-        && (!__fm || __fm['contains_phi'] !== true)
-        && (!__fm || __fm['contains_patient_data'] !== true);
-      // Provider locality from the configured embedding signature (<provider:model>:<dims>).
-      // Anything not in the local allow-list is treated as CLOUD. Fail-closed if undetectable.
-      // (Endpoint-host loopback assertion is the stronger F2 hardening — see FORK_PATCHES.md.)
-      let __cloud = true;
-      try {
-        const __p = (currentEmbeddingSignature().split(':')[0] || '').toLowerCase();
-        __cloud = !['ollama', 'llamacpp', 'llama-cpp', 'llama.cpp', 'llama-server'].includes(__p);
-      } catch { __cloud = true; }
-      if (__cloud && !__cleared) {
-        throw new Error(
-          `[cipheros] PHI/unclassified egress blocked: "${slug}" not cleared for cloud embedding. ` +
-          `Only sensitivity public|internal with no contains_phi/contains_patient_data may cloud-embed; ` +
-          `everything else must route to a local embedding provider. See SENSITIVITY_CLASSIFICATION.md §4/§6/§9.`,
-        );
-      }
-    }
+    // [cipheros] PHI no-egress is enforced at the embed CHOKEPOINT (gateway.ts embed()/embedMultimodal(),
+    // opt-in via _cipheros_meta.cloud_embeddings_forbidden) which covers ALL embed paths, not just import.
+    // The earlier per-page guard here was REMOVED (FORK_PATCHES.md Patch 2): it over-blocked — it treated
+    // the no-key fallback embedding signature as "cloud" and threw on uncleared pages even when no cloud
+    // provider was configured — and was redundant with the gateway chokepoint. Rely on the gateway guard.
     const embeddings = await embedBatch(wrappedTexts);
     for (let i = 0; i < chunks.length; i++) {
       chunks[i].embedding = embeddings[i];

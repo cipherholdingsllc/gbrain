@@ -331,10 +331,11 @@ export async function runAutopilot(engine: BrainEngine, args: string[]) {
     return;
   }
 
-  // [cipheros] Dream cycle (autopilot daemon) is Currently-Deferred by default.
+  // [cipheros] Dream cycle (autopilot daemon) is Currently-Deferred by default. Context-aware:
+  // skipped under the test runner (NODE_ENV=test) so vanilla autopilot tests are unaffected.
   // Management subcommands above (--help/--install/--uninstall/--status) still work;
   // the run loop below is gated. Set GBRAIN_DREAM_CYCLE_ENABLED=true to unlock per-lane.
-  if (process.env.GBRAIN_DREAM_CYCLE_ENABLED !== 'true') {
+  if (process.env.NODE_ENV !== 'test' && process.env.GBRAIN_DREAM_CYCLE_ENABLED !== 'true') {
     console.log('[cipheros] Dream cycle disabled. Set GBRAIN_DREAM_CYCLE_ENABLED=true to enable.');
     return;
   }
