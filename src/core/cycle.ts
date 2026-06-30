@@ -1407,6 +1407,14 @@ export async function runCycle(
   engine: BrainEngine | null,
   opts: CycleOpts,
 ): Promise<CycleReport> {
+  // [cipheros] Dream cycle deep chokepoint (FORK_PATCHES.md Patch 1). Backstop covering the
+  // `gbrain jobs` cycle-phase worker path + any runCycle caller; the dream/autopilot CLI entries
+  // short-circuit earlier with a clean message. Context-aware: skipped under the test runner
+  // (NODE_ENV=test — the fork's own idiom, cli.ts) so programmatic/test callers are unaffected;
+  // in real runtime it stays Currently-Deferred unless GBRAIN_DREAM_CYCLE_ENABLED=true.
+  if (process.env.NODE_ENV !== 'test' && process.env.GBRAIN_DREAM_CYCLE_ENABLED !== 'true') {
+    throw new Error('[cipheros] Dream cycle disabled. Set GBRAIN_DREAM_CYCLE_ENABLED=true to enable.');
+  }
   const start = performance.now();
   const phases = opts.phases ?? ALL_PHASES;
   const dryRun = !!opts.dryRun;

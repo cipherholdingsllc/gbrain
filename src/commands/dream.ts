@@ -517,6 +517,14 @@ export async function runDream(engine: BrainEngine | null, args: string[]): Prom
     return;
   }
 
+  // [cipheros] Dream cycle is Currently-Deferred by default (CipherOS guardrail). Context-aware:
+  // skipped under the test runner (NODE_ENV=test) so vanilla dream tests are unaffected.
+  // Set GBRAIN_DREAM_CYCLE_ENABLED=true to unlock per-lane (explicit operator approval required).
+  if (process.env.NODE_ENV !== 'test' && process.env.GBRAIN_DREAM_CYCLE_ENABLED !== 'true') {
+    console.log('[cipheros] Dream cycle disabled. Set GBRAIN_DREAM_CYCLE_ENABLED=true to enable.');
+    return;
+  }
+
   // v0.41.13: --source <id> resolution. Three guards in order:
   //   1. engine null → exit 1 (the writeback in cycle.ts requires a
   //      DB connection; without engine we'd silently fail the same way

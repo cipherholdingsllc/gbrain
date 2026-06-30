@@ -305,6 +305,21 @@ export async function importFromContent(
 
   const parsed = parseMarkdown(content, slug + '.md', { activePack: opts.activePack });
 
+  // [cipheros] KG convention v1 co-existence check (warn-only; NEVER blocks ingest).
+  // See FORK_PATCHES.md Patch 3. Runs once per markdown page; code-file ingest
+  // (synthetic frontmatter) goes through a different path and is exempt.
+  {
+    const __cfm = parsed.frontmatter ?? {};
+    const __req = ['node_id', 'node_type', 'lane_path', 'status', 'created_at'];
+    const __missing = __req.filter((f) => __cfm[f] === undefined || __cfm[f] === null || __cfm[f] === '');
+    if (__missing.length > 0) {
+      console.warn(
+        `[cipheros] Convention gap in ${slug}: missing [${__missing.join(', ')}]. ` +
+        `Add KG convention v1 frontmatter or this page won't resolve in the CipherOS knowledge graph.`,
+      );
+    }
+  }
+
   // v0.42 (#1699 trust boundary): strip gate-owned markers from UNTRUSTED
   // input. parseMarkdown preserves every frontmatter key except type/title/
   // tags/slug, so a remote MCP put_page (ctx.remote !== false, threaded as
@@ -704,6 +719,11 @@ export async function importFromContent(
     const wrappedTexts = prefix
       ? chunks.map((c) => wrapChunkForEmbedding(c.chunk_text, prefix, c.chunk_source))
       : chunks.map((c) => c.chunk_text);
+    // [cipheros] PHI no-egress is enforced at the embed CHOKEPOINT (gateway.ts embed()/embedMultimodal(),
+    // opt-in via _cipheros_meta.cloud_embeddings_forbidden) which covers ALL embed paths, not just import.
+    // The earlier per-page guard here was REMOVED (FORK_PATCHES.md Patch 2): it over-blocked — it treated
+    // the no-key fallback embedding signature as "cloud" and threw on uncleared pages even when no cloud
+    // provider was configured — and was redundant with the gateway chokepoint. Rely on the gateway guard.
     const embeddings = await embedBatch(wrappedTexts);
     for (let i = 0; i < chunks.length; i++) {
       chunks[i].embedding = embeddings[i];
