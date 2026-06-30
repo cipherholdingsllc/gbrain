@@ -1353,10 +1353,44 @@ export interface EmbedOpts {
   dimensions?: number;
 }
 
+// [cipheros] PHI no-egress chokepoint (DEFAULT-DENY for PHI-flagged brains) — FORK_PATCHES.md Patch 2.
+// ALL stored-content embedding (text + multimodal; every CLI / minion / job path) funnels through
+// embed() / embedMultimodal() here, so this is the single seam that cannot be bypassed. When the brain
+// config sets `_cipheros_meta.cloud_embeddings_forbidden: true` (the 2OPMD / PHI posture), a CLOUD
+// (non-loopback) embedding provider is refused; only a LOCAL provider (ollama / llama.* or a loopback
+// base_url) may embed. Fail-closed: if locality cannot be proven, refuse. No flag ⇒ vanilla behavior.
+function cipherosAssertCloudEmbedAllowed(cfg: any, modelStr: string, where: string): void {
+  const meta = cfg?._cipheros_meta;
+  if (!meta || meta.cloud_embeddings_forbidden !== true) return; // policy not engaged
+  let local = false;
+  try {
+    const provider = String(modelStr || '').split(':')[0].toLowerCase();
+    const LOCAL_PROVIDERS = new Set(['ollama', 'llamacpp', 'llama-cpp', 'llama.cpp', 'llama-server']);
+    let loopbackHost = false;
+    try {
+      const base = cfg?.base_urls?.[provider];
+      if (base) {
+        const h = new URL(base).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+        loopbackHost = h === 'localhost' || h === '127.0.0.1' || h === '::1';
+      }
+    } catch { /* unparseable base_url ⇒ not provably loopback */ }
+    local = LOCAL_PROVIDERS.has(provider) || loopbackHost;
+  } catch { local = false; } // fail-closed
+  if (!local) {
+    throw new Error(
+      `[cipheros] PHI brain: cloud embedding blocked at gateway (${where}). ` +
+      `_cipheros_meta.cloud_embeddings_forbidden=true requires a LOCAL/loopback embedding provider ` +
+      `(ollama / llama.* or a 127.0.0.1 / localhost base_url). See FORK_PATCHES.md Patch 2 / SENSITIVITY_CLASSIFICATION.md §4.`,
+    );
+  }
+}
+
 export async function embed(texts: string[], opts?: EmbedOpts): Promise<Float32Array[]> {
   if (!texts || texts.length === 0) return [];
 
   const cfg = requireConfig();
+  // [cipheros] Patch 2 chokepoint — refuse cloud embedding for PHI-flagged brains (covers all embed paths).
+  cipherosAssertCloudEmbedAllowed(cfg, (opts as any)?.embeddingModel ?? cfg.embedding_model ?? '', 'embed');
   // v0.36 (D10): caller may override the model. Used by the dynamic-embedding-
   // column path so hybridSearch can embed via the column's provider, not the
   // global default. resolveEmbeddingProvider validates the override at the
@@ -1677,6 +1711,8 @@ export async function embedMultimodal(
   if (!inputs || inputs.length === 0) return [];
 
   const cfg = requireConfig();
+  // [cipheros] Patch 2 chokepoint — refuse cloud multimodal embedding for PHI-flagged brains (all paths).
+  cipherosAssertCloudEmbedAllowed(cfg, cfg.embedding_multimodal_model ?? cfg.embedding_model ?? '', 'embedMultimodal');
   // Prefer embedding_multimodal_model when set, so brains using OpenAI for
   // text embeddings can route multimodal to Voyage without changing the
   // primary embedding_model. Falls back to embedding_model for single-model setups.
